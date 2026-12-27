@@ -1,7 +1,7 @@
 # LiteLLM v1.99.1 with credential-safe Prisma argv, centralized object-permission
 # cache invalidation, and source-bound logical candidate token-limit filtering.
 ARG LITELLM_DERIVATIVE_VERSION=1.99.1-cordana3
-FROM ghcr.io/berriai/litellm-non_root:v1.99.1@sha256:47ade0259462ec54b18bcc44ff52bba4cee878c0267f8b893070bb79b4dcfbee
+FROM ghcr.io/berriai/litellm-non_root:1.110.4@sha256:c626bac46847bc539118c252a63c430728088e1cd0707ca39ff4ed5f7868057a
 
 ARG SOURCE_REVISION=unknown
 ARG LITELLM_DERIVATIVE_VERSION
