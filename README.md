@@ -6,6 +6,10 @@ Inspect a [LiteLLM](https://github.com/BerriAI/litellm) proxy without handing an
 [![REUSE](https://github.com/tekmora/gateway/actions/workflows/reuse.yml/badge.svg?branch=main)](https://github.com/tekmora/gateway/actions/workflows/reuse.yml)
 [![EUPL 1.2](https://img.shields.io/badge/license-EUPL--1.2-2854A1)](LICENSE)
 
+![Gateway monitors model traffic](docs/assets/readme.png)
+
+[Quickstart](https://tekmora.github.io/gateway/) · [Client reference](tools/cordana-litellmctl/README.md) · [Proxy patches](apps/ai/litellm/) · [Security](SECURITY.md)
+
 ## Try the inspection client
 
 With [Go](https://go.dev/) 1.26 or newer, list the supported queries without connecting to a server.

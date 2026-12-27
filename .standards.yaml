@@ -6,7 +6,7 @@ repository:
   forge: github
   visibility: public
   description: Runtime patches and a read-only inspection client for LiteLLM gateways
-  homepage: ""
+  homepage: "https://tekmora.github.io/gateway/"
   topics: [go, inference, litellm, llm-gateway, python]
   default_branch: main
 profiles:
