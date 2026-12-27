@@ -44,7 +44,7 @@ COMPLEXITY_ROUTER_SPEC: Final = PatchSpec(
     path=f"{PACKAGE_ROOT}/router_strategy/complexity_router/complexity_router.py",
     patch_path=PATCH_ROOT / "candidate-complexity-router.patch",
     original_sha256="989966e70fdacfab25132afe9186580331503d54cae1ec0cf8aeaf40722bce32",
-    patched_sha256="26a71c5f2056e157edd6b64a318992c94336ffae8d86dace69e99e0fe5aeb649",
+    patched_sha256="79ef77216d09edfdbf8f1945930c9ed8a5aa05379de56a720ef52bafdf865c07",
     required_markers=(
         "class CandidateTokenDemand(NamedTuple):",
         "def _filter_candidate_models(",

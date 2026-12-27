@@ -163,6 +163,35 @@ def verify_nonadaptive_selection_uses_same_filter() -> None:
         raise AssertionError(f"incompatible ordinary candidate was selected: {picked}")
 
 
+def verify_metadata_shapes() -> None:
+    """Treat null as absent, preserve existing metadata and reject incompatible values."""
+    router = ComplexityRouter(
+        model_name="ordinary",
+        ctx=_router_instance(),
+        complexity_router_config={
+            "candidate_token_limit_filter": True,
+            "tiers": {"SIMPLE": ["small", "large"]},
+        },
+    )
+    messages = [{"role": "user", "content": "hi"}]
+    with patch("litellm.token_counter", return_value=100):
+        for metadata in (None, {"existing": True}):
+            request = {"metadata": metadata, "max_output_tokens": 200}
+            asyncio.run(router._context_window_placement(ComplexityTier.SIMPLE, messages, request))
+            trace = request["metadata"]["complexity_router_candidate_token_filter"]
+            if trace["eligible_models"] != ["large"]:
+                raise AssertionError("candidate filtering did not reach physical selection")
+            if metadata is not None and not request["metadata"].get("existing"):
+                raise AssertionError("existing request metadata was overwritten")
+        try:
+            asyncio.run(router._context_window_placement(ComplexityTier.SIMPLE, messages, {"metadata": []}))
+        except ValueError as error:
+            if "requires mutable metadata" not in str(error):
+                raise
+        else:
+            raise AssertionError("invalid metadata was silently accepted")
+
+
 def verify_unknown_contracts_fail_closed() -> None:
     """Reject candidates without documented token limits."""
     instance = _router_instance()
@@ -255,6 +284,7 @@ def main() -> int:
     verify_pre_call_checks_required()
     verify_adaptive_cold_start_filters_before_sampling()
     verify_nonadaptive_selection_uses_same_filter()
+    verify_metadata_shapes()
     verify_unknown_contracts_fail_closed()
     verify_physical_filter_counts_tools_and_output_budget()
     verify_physical_recount_failure_stays_closed()

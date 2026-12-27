@@ -15,6 +15,14 @@ MODULE_SPEC.loader.exec_module(PATCHER)
 
 
 class PrismaArgvPatchTests(unittest.TestCase):
+    def test_rejects_url_arguments_independent_of_layout(self):
+        """Detect credentials in compact, multiline and joined Prisma options."""
+        for flag in ("--from-url", "--to-url"):
+            for args in (f"'{flag}', value", f'"{flag}",\n    value', f'"{flag}=value"'):
+                with self.subTest(args=args), self.assertRaisesRegex(RuntimeError, "database URL remains"):
+                    PATCHER.forbid_argv_database_url(f"run([{args}])", PATCHER.CHECK_MIGRATION_SPEC)
+        PATCHER.forbid_argv_database_url('run(["--from-schema-datasource", schema])', PATCHER.CHECK_MIGRATION_SPEC)
+
     def test_patch_rejects_unreviewed_source(self):
         spec = PATCHER.PatchSpec(
             path="fixture.py",

@@ -38,7 +38,7 @@
 -
 +
          # Override default_model if provided
-@@ -3144,4 +3156,110 @@
+@@ -3144,4 +3156,112 @@
          return pinned
 -
 +
@@ -128,7 +128,9 @@
 +        )
 +        eligible: Final = tuple(candidate for candidate, rejection in decisions if rejection is None)
 +        metadata_key: Final = get_metadata_variable_name_from_kwargs(request_kwargs)
-+        metadata: Final = request_kwargs.setdefault(metadata_key, {})
++        if request_kwargs.get(metadata_key) is None:
++            request_kwargs[metadata_key] = {}
++        metadata: Final = request_kwargs[metadata_key]
 +        if not isinstance(metadata, dict):
 +            raise ValueError("candidate token-limit filtering requires mutable metadata")
 +        metadata["complexity_router_candidate_token_filter"] = {
@@ -150,7 +152,7 @@
 +
      async def _pick_model_for_tier(
          self,
-@@ -3604,4 +3722,12 @@
+@@ -3604,4 +3724,12 @@
          request_kwargs: Mapping[str, object],
      ) -> _RequestContextFit:
 +        if self.config.candidate_token_limit_filter:
@@ -163,7 +165,7 @@
 +            return _RequestContextFit(EMPTY_MAPPING, None, 1.0, frozenset(allowed))
          if (
              compaction_pending(request_kwargs)
-@@ -3634,4 +3760,13 @@
+@@ -3634,4 +3762,13 @@
          lands only on groups whose every deployment declares a fitting window, and a group
          with no resolvable window is never moved on faith in either direction."""
 +        if self.config.candidate_token_limit_filter:
