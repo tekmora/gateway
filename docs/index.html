@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Cordana Gateway · Read-only LiteLLM inspection and proxy patches</title>
+  <meta name="description" content="List models and inspect LiteLLM health history with a read-only Go client. Build a patched proxy image for credential handling, permissions and routing.">
+  <link rel="canonical" href="https://tekmora.github.io/gateway/">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Cordana Gateway · Inspect a LiteLLM proxy">
+  <meta property="og:description" content="Check models and health history with a small set of read-only queries.">
+  <meta property="og:url" content="https://tekmora.github.io/gateway/">
+  <meta property="og:image" content="https://tekmora.github.io/gateway/assets/github-social.png">
+  <meta property="og:image:alt" content="Gateway monitors model traffic">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="stylesheet" href="tekmora.css">
+</head>
+<body>
+  <header>
+    <a class="brand" href="https://github.com/tekmora">Tekmora</a>
+    <nav aria-label="Project">
+      <a href="#client">Go client</a>
+      <a href="#proxy">Proxy image</a>
+      <a href="https://github.com/tekmora/gateway">GitHub</a>
+    </nav>
+  </header>
+  <main>
+    <img class="hero" src="assets/site-hero.png" width="1440" height="560" alt="">
+    <section class="intro">
+      <h1>Which models can your gateway serve?</h1>
+      <div>
+        <p>Use Cordana Gateway to check a <a href="https://github.com/BerriAI/litellm">LiteLLM</a> proxy. Its read-only client lets an operator or agent list models and inspect health history through a fixed set of queries.</p>
+        <a class="button" href="#client">Explore the commands ↓</a>
+      </div>
+    </section>
+    <section id="client">
+      <div>
+        <span class="step">01 / Try locally</span>
+        <h2>List the available queries</h2>
+        <p>Use <a href="https://go.dev/">Go</a> 1.26 or newer. The help command needs no credentials and makes no request to a proxy.</p>
+      </div>
+      <div>
+        <pre role="region" aria-label="Clone the repository and show help"><code>git clone https://github.com/tekmora/gateway.git
+cd gateway
+go -C tools/cordana-litellmctl run . --help</code></pre>
+        <p>The client targets the LiteLLM v1.98.0 management API. You can use it independently of the patched image.</p>
+      </div>
+    </section>
+    <section id="inspect">
+      <div>
+        <span class="step">02 / Connect</span>
+        <h2>Read recent health checks</h2>
+        <p>Start with a proxy you administer. The client verifies TLS certificates and refuses redirects.</p>
+      </div>
+      <div>
+        <p><a href="https://github.com/tekmora/gateway/blob/main/tools/cordana-litellmctl/README.md">Configure the HTTPS origin and token</a> using owner-only files. Keep the token out of command history.</p>
+        <pre role="region" aria-label="List models and read five health records"><code>go -C tools/cordana-litellmctl run . inspect models
+go -C tools/cordana-litellmctl run . inspect health-history --limit 5</code></pre>
+      </div>
+    </section>
+    <section id="proxy">
+      <div>
+        <span class="step">03 / Optional image</span>
+        <h2>Build the patched proxy</h2>
+        <p>The image pins LiteLLM v1.99.1 and runs three checks at build time.</p>
+      </div>
+      <div>
+        <p>The <a href="https://github.com/tekmora/gateway/tree/main/apps/ai/litellm">Python patches</a> keep database credentials out of Prisma arguments, invalidate cached permissions and filter routes by token limits.</p>
+        <pre role="region" aria-label="Build the local proxy image"><code>docker build -t gateway-local apps/ai/litellm</code></pre>
+      </div>
+    </section>
+  </main>
+  <footer>
+    <span>Cordana Gateway · Tekmora</span>
+    <a href="https://github.com/tekmora/gateway/blob/main/SECURITY.md">Report a security issue</a>
+    <a href="https://github.com/tekmora/gateway/blob/main/LICENSE">EUPL 1.2</a>
+  </footer>
+</body>
+</html>
