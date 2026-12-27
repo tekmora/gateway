@@ -1,0 +1,66 @@
+--- a/litellm/router_rust/steps/precall.py
++++ b/litellm/router_rust/steps/precall.py
+@@ -181,4 +181,6 @@
+     system_message: Final = anthropic_system_to_openai_message(extras.get("system"))
+     counted_messages: Final = (system_message, *_items(messages)) if system_message is not None else messages
++    if _complexity_router_candidate_filter_was_applied(extras):
++        return counter(messages=counted_messages, tools=_tools(extras), tool_choice=extras.get("tool_choice"))
+     return counter(messages=counted_messages, tools=_tools(extras))
+-
++
+@@ -198,4 +200,7 @@
+         case None:
+             pass
++    extras = _extras(request_kwargs)
++    if _complexity_router_candidate_filter_was_applied(extras):
++        return counter(messages=_responses_messages(text_input, request_kwargs), tools=_tools(extras), tool_choice=extras.get("tool_choice"))
+     return counter(messages=_responses_messages(text_input, request_kwargs), tools=_tools(_extras(request_kwargs)))
+-
++
+@@ -435,4 +440,11 @@
+         if isinstance(param, str) and param in _FILTERED_PARAMS and not isinstance(value, str)
+     )
++
++
++def _complexity_router_candidate_filter_was_applied(request: Mapping[str, object]) -> bool:
++    from litellm.litellm_core_utils.core_helpers import get_metadata_variable_name_from_kwargs
++
++    metadata = request.get(get_metadata_variable_name_from_kwargs(request))
++    return isinstance(metadata, Mapping) and isinstance(metadata.get("complexity_router_candidate_token_filter"), Mapping)
+-
++
+-
++
+@@ -686,5 +698,9 @@
+             "countable": not compaction_pending(self._request),
+             "allowed_model_region": allowed_region,
+-            "requested_params": sorted(params),
++            # Rust's parameter gate runs only for requested capabilities. A
++            # strict token contract must remain mandatory even with drop_params.
++            "requested_params": sorted(params | {"candidate_token_limit_filter"})
++            if _complexity_router_candidate_filter_was_applied(request)
++            else sorted(params),
+             "deployments": deployments,
+         }
+@@ -694,10 +710,18 @@
+     ) -> Mapping[str, object]:
+         record: Final = self._record(id)
++        strict_rejection = False
++        if _complexity_router_candidate_filter_was_applied(request) and id in self._candidates:
++            from litellm.router_strategy.complexity_router.complexity_router import CandidateTokenDemand, ComplexityRouter
++
++            if count is None or self._host.dynamic().disable_token_counter:
++                raise ValueError("candidate token-limit filtering could not verify the physical deployment")
++            demand = CandidateTokenDemand(count.tokens, ComplexityRouter._requested_output_tokens(request))
++            strict_rejection = ComplexityRouter._deployment_limit_rejection(record, demand) is not None
+         return {
+             "max_input_tokens": self._window(id),
+             "input_tokens": count.tokens if count is not None else None,
+             "estimated": count is not None and count.estimated,
+-            "lacks_params": bool(params) and id in self._candidates and _lacks_params(record, self._model, params),
+-            "rejects_params": bool(params) and _rejects_params(record, self._model, params, request),
++            "lacks_params": strict_rejection or (bool(params) and id in self._candidates and _lacks_params(record, self._model, params)),
++            "rejects_params": strict_rejection or (bool(params) and _rejects_params(record, self._model, params, request)),
+         }
+-
++

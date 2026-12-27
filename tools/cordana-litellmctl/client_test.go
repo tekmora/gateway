@@ -46,6 +46,7 @@ func TestClientDoesNotFollowRedirect(t *testing.T) {
 	}
 }
 
+// TestClientRedactsCredentialAndSensitiveFields checks that only safe fields reach stdout.
 func TestClientRedactsCredentialAndSensitiveFields(t *testing.T) {
 	t.Parallel()
 
@@ -57,7 +58,7 @@ func TestClientRedactsCredentialAndSensitiveFields(t *testing.T) {
 		if got := request.Header.Get("Authorization"); got != "Bearer "+token {
 			t.Errorf("Authorization header did not contain the expected test credential")
 		}
-		if got, want := request.Header.Get("User-Agent"), "cordana-litellmctl/0.3 (LiteLLM v1.98.0; source d8f71d7bdbd7c9873d98293f83d64c6db72847e6)"; got != want {
+		if got, want := request.Header.Get("User-Agent"), "cordana-litellmctl/0.3 (LiteLLM v1.115.1; source e52bd401869cea105660e70d5232ea2a9219e33a)"; got != want {
 			t.Errorf("User-Agent = %q, want %q", got, want)
 		}
 		writer.Header().Set("Content-Type", "application/json")

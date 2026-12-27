@@ -29,15 +29,11 @@ FIXTURE_EXPECTED = '''async def handle_update_object_permission_common():
 
     verbose_proxy_logger.debug("created_object_permission_row: %s", created_object_permission_row)
 
-    from litellm.proxy.common_utils.user_api_key_cache import (
-        object_permission_cache_key,
-    )
     from litellm.proxy.proxy_server import user_api_key_cache
 
-    await user_api_key_cache.async_delete_cache(
-        key=object_permission_cache_key(
-            created_object_permission_row.object_permission_id
-        )
+    await invalidate_cached_object_permissions(
+        (existing_object_permission_id, created_object_permission_row.object_permission_id),
+        user_api_key_cache,
     )
     return created_object_permission_row.object_permission_id
 '''
@@ -75,13 +71,14 @@ class ObjectPermissionCachePatchTests(unittest.TestCase):
             PATCHER.patch_text(source, spec)
 
     def test_patch_centralizes_exact_cache_invalidation(self):
+        """Require upstream invalidation for each affected permission key."""
         spec = _fixture_spec()
-        self.assertNotIn("async_delete_cache", FIXTURE_SOURCE)
+        self.assertNotIn("invalidate_cached_object_permissions", FIXTURE_SOURCE)
         patched = PATCHER.patch_text(FIXTURE_SOURCE, spec)
         PATCHER.verify_text(patched, spec)
         self.assertEqual(FIXTURE_EXPECTED, patched)
-        self.assertIn("object_permission_cache_key", patched)
-        self.assertIn("user_api_key_cache.async_delete_cache", patched)
+        self.assertIn("existing_object_permission_id, created_object_permission_row.object_permission_id", patched)
+        self.assertIn("await invalidate_cached_object_permissions(", patched)
         self.assertIn(
             "management_helpers/object_permission_utils.py",
             PATCHER.OBJECT_PERMISSION_UTILS_SPEC.path,

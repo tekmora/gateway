@@ -43,8 +43,10 @@ class Repository:
 
 
 def _fake_proxy_server(cache: RecordingCache) -> types.ModuleType:
+    """Supply the proxy caches without starting a server."""
     module = types.ModuleType("litellm.proxy.proxy_server")
     module.user_api_key_cache = cache
+    module.proxy_config = SimpleNamespace(cache_invalidation=None)
     return module
 
 

@@ -18,8 +18,9 @@ from litellm.router_strategy.complexity_router.config import (
 
 
 def _router_instance() -> MagicMock:
+    """Provide two logical candidates with different token budgets."""
     router = MagicMock()
-    router.enable_pre_call_checks = True
+    router.settings.return_value.enable_pre_call_checks = True
     router.model_list = [
         {
             "model_name": "small",
@@ -52,7 +53,9 @@ def _router_instance() -> MagicMock:
             },
         },
     ]
-    router.model_name_to_deployment_indices = {"small": [0], "large": [1]}
+    router.registry.return_value.deployments.side_effect = lambda model_name, **_: [
+        item for item in router.model_list if item["model_name"] == model_name
+    ]
     return router
 
 
@@ -61,10 +64,31 @@ def verify_default_is_inert() -> None:
         raise AssertionError("candidate token-limit filter changed the upstream default")
 
 
+def verify_pre_call_checks_required() -> None:
+    """Refuse strict filtering when the physical check is disabled."""
+    instance = _router_instance()
+    instance.settings.return_value.enable_pre_call_checks = False
+    try:
+        ComplexityRouter(
+            model_name="misconfigured",
+            ctx=instance,
+            complexity_router_config={
+                "candidate_token_limit_filter": True,
+                "tiers": {"SIMPLE": ["small"]},
+            },
+        )
+    except ValueError as error:
+        if "requires Router enable_pre_call_checks" not in str(error):
+            raise
+    else:
+        raise AssertionError("candidate filtering accepted disabled physical checks")
+
+
 def verify_adaptive_cold_start_filters_before_sampling() -> None:
+    """Exclude undersized candidates before sampling without history."""
     router = ComplexityRouter(
         model_name="adaptive",
-        litellm_router_instance=_router_instance(),
+        ctx=_router_instance(),
         complexity_router_config={
             "adaptive": True,
             "candidate_token_limit_filter": True,
@@ -83,11 +107,14 @@ def verify_adaptive_cold_start_filters_before_sampling() -> None:
     }
     messages = [{"role": "user", "content": "inspect this request"}]
     with patch("litellm.token_counter", return_value=100) as counter:
+        fit = asyncio.run(router._context_window_placement(
+            ComplexityTier.SIMPLE, messages, request_kwargs
+        ))
         picked = router._soft_floor_pick(
             ComplexityTier.SIMPLE,
             "inspect this request",
             request_kwargs,
-            resolved_messages=messages,
+            fit_filter=fit.holdable_models,
         )
     if picked != "large":
         raise AssertionError(f"incompatible adaptive candidate was selected: {picked}")
@@ -108,9 +135,10 @@ def verify_adaptive_cold_start_filters_before_sampling() -> None:
 
 
 def verify_nonadaptive_selection_uses_same_filter() -> None:
+    """Check ordinary placement against the same strict token budgets."""
     router = ComplexityRouter(
         model_name="ordinary",
-        litellm_router_instance=_router_instance(),
+        ctx=_router_instance(),
         complexity_router_config={
             "candidate_token_limit_filter": True,
             "tiers": {"SIMPLE": ["small", "large"]},
@@ -118,12 +146,17 @@ def verify_nonadaptive_selection_uses_same_filter() -> None:
     )
     messages = [{"role": "user", "content": "hi"}]
     with patch("litellm.token_counter", return_value=100):
+        request = {"max_output_tokens": 200}
+        fit = asyncio.run(router._context_window_placement(
+            ComplexityTier.SIMPLE, messages, request
+        ))
         picked = asyncio.run(
             router._pick_model_for_tier(
                 ComplexityTier.SIMPLE,
                 messages,
                 messages,
-                {"max_output_tokens": 200},
+                request,
+                allowed_models=fit.allowed_models,
             )
         )
     if picked != "large":
@@ -131,12 +164,13 @@ def verify_nonadaptive_selection_uses_same_filter() -> None:
 
 
 def verify_unknown_contracts_fail_closed() -> None:
+    """Reject candidates without documented token limits."""
     instance = _router_instance()
     instance.model_list[0]["model_info"].pop("max_input_tokens")
     instance.model_list[0]["model_info"].pop("max_output_tokens")
     router = ComplexityRouter(
         model_name="ordinary",
-        litellm_router_instance=instance,
+        ctx=instance,
         complexity_router_config={
             "candidate_token_limit_filter": True,
             "tiers": {"SIMPLE": ["small"]},
@@ -156,128 +190,58 @@ def verify_unknown_contracts_fail_closed() -> None:
         raise AssertionError("unknown deployment contract did not fail closed")
 
 
-def _verify_token_count_includes_tools(
-    router: Router, messages: list[dict[str, str]]
-) -> None:
-    """The physical count passes tools and tool_choice to the token counter."""
-    tools = [
-        {"type": "function", "function": {"name": "probe", "parameters": {}}}
-    ]
-    tool_choice = {"type": "function", "function": {"name": "probe"}}
-    with patch("litellm.token_counter", return_value=10) as counter:
-        count = router._count_pre_call_check_tokens(
-            messages=messages,
-            input=None,
-            tools=tools,
-            tool_choice=tool_choice,
-        )
-    if count != 10:
-        raise AssertionError(f"unexpected physical token count: {count}")
-    counter.assert_called_once_with(
-        messages=messages,
-        tools=tools,
-        tool_choice=tool_choice,
+def _physical_router() -> Router:
+    """Build a real selection pool with one unbounded deployment."""
+    return Router(
+        model_list=[
+            {
+                "model_name": "m",
+                "litellm_params": {"model": "gpt-3.5-turbo"},
+                "model_info": {"id": name, **limits},
+            }
+            for name, limits in (
+                ("small", {"max_input_tokens": 512, "max_output_tokens": 128}),
+                ("large", {"max_input_tokens": 512, "max_output_tokens": 256}),
+                ("unknown", {}),
+            )
+        ],
+        enable_pre_call_checks=True,
     )
 
 
-def _verify_output_envelope_is_enforced(
-    router: Router, messages: list[dict[str, str]]
-) -> None:
-    """Only the deployment whose output limit covers the request survives."""
-    deployments = [
-        {
-            "litellm_params": {"model": "gpt-3.5-turbo"},
-            "model_info": {
-                "id": "small",
-                "max_input_tokens": 512,
-                "max_output_tokens": 128,
-            },
-        },
-        {
-            "litellm_params": {"model": "gpt-3.5-turbo"},
-            "model_info": {
-                "id": "large",
-                "max_input_tokens": 512,
-                "max_output_tokens": 256,
-            },
-        },
-        {
-            "litellm_params": {"model": "gpt-3.5-turbo"},
-            "model_info": {"id": "unknown"},
-        },
-    ]
-    with patch.object(
-        router,
-        "get_router_model_info",
-        side_effect=lambda deployment, **_kwargs: deployment["model_info"],
-    ):
-        filtered = router._pre_call_checks(
-            model="m",
-            healthy_deployments=deployments,
-            messages=messages,
-            request_kwargs={
-                "max_completion_tokens": 200,
-                "metadata": {
-                    "complexity_router_candidate_token_filter": {
-                        "input_tokens": 10
-                    }
-                },
-            },
-            input_token_count=10,
-        )
-    if [deployment["model_info"]["id"] for deployment in filtered] != ["large"]:
-        raise AssertionError(f"physical output envelope was not enforced: {filtered}")
+def _select(router: Router, messages: list[dict[str, str]], budget: int = 200) -> list[str]:
+    """Return eligible deployment IDs for a synthetic tool request."""
+    request = {
+        "metadata": {"complexity_router_candidate_token_filter": {"input_tokens": 10}},
+        "max_completion_tokens": budget,
+        "tools": [{"type": "function", "function": {"name": "probe", "parameters": {}}}],
+        "tool_choice": {"type": "function", "function": {"name": "probe"}},
+    }
+    selected = asyncio.run(router.select("m", request, messages=messages, kind="healthy"))
+    return [record["model_info"]["id"] for record in selected]
 
 
 def verify_physical_filter_counts_tools_and_output_budget() -> None:
-    """Token counting and the output envelope both use the physical contract."""
-    router = Router(
-        model_list=[
-            {"model_name": "m", "litellm_params": {"model": "gpt-3.5-turbo"}}
-        ],
-        enable_pre_call_checks=True,
-    )
+    """Check the real Rust router selection and its Python token-count handoff."""
+    router = _physical_router()
     messages = [{"role": "user", "content": "hi"}]
-    _verify_token_count_includes_tools(router, messages)
-    _verify_output_envelope_is_enforced(router, messages)
+    with patch("litellm.token_counter", return_value=10) as counter:
+        filtered = _select(router, messages)
+        boundary = _select(router, messages, budget=128)
+    if set(boundary) != {"small", "large"}:
+        raise AssertionError(f"physical limit equality lost an eligible model: {boundary}")
+    if filtered != ["large"]:
+        raise AssertionError(f"physical output envelope was not enforced: {filtered}")
+    if not any(call.kwargs.get("tools") and call.kwargs.get("tool_choice") for call in counter.call_args_list):
+        raise AssertionError(f"physical count did not receive tools and tool_choice: {counter.call_args_list}")
 
 
 def verify_physical_recount_failure_stays_closed() -> None:
-    router = Router(
-        model_list=[
-            {"model_name": "m", "litellm_params": {"model": "gpt-3.5-turbo"}}
-        ],
-        enable_pre_call_checks=True,
-    )
-    with (
-        patch.object(
-            router,
-            "get_router_model_info",
-            return_value={"max_input_tokens": 5},
-        ),
-        patch("litellm.token_counter", side_effect=ValueError("bad input")),
-    ):
+    """Reject the request if physical token counting fails."""
+    router = _physical_router()
+    with patch("litellm.token_counter", side_effect=ValueError("bad input")):
         try:
-            asyncio.run(
-                router._acount_pre_call_check_tokens(
-                    model="m",
-                    healthy_deployments=[
-                        {
-                            "litellm_params": {"model": "gpt-3.5-turbo"},
-                            "model_info": {"id": "limited"},
-                        }
-                    ],
-                    messages=[{"role": "user", "content": "hi"}],
-                    input=None,
-                    request_kwargs={
-                        "metadata": {
-                            "complexity_router_candidate_token_filter": {
-                                "input_tokens": 10
-                            }
-                        }
-                    },
-                )
-            )
+            _select(router, [{"role": "user", "content": "hi"}])
         except ValueError as error:
             if "could not verify the physical deployment" not in str(error):
                 raise
@@ -286,7 +250,9 @@ def verify_physical_recount_failure_stays_closed() -> None:
 
 
 def main() -> int:
+    """Run logical and physical selection checks without provider calls."""
     verify_default_is_inert()
+    verify_pre_call_checks_required()
     verify_adaptive_cold_start_filters_before_sampling()
     verify_nonadaptive_selection_uses_same_filter()
     verify_unknown_contracts_fail_closed()
