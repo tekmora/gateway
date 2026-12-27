@@ -1,6 +1,6 @@
 # LiteLLM v1.115.1 with credential-safe Prisma argv, centralized object-permission
 # cache invalidation, and source-bound logical candidate token-limit filtering.
-ARG LITELLM_DERIVATIVE_VERSION=1.115.1-cordana1
+ARG LITELLM_DERIVATIVE_VERSION=1.115.1-cordana2
 FROM ghcr.io/berriai/litellm:v1.115.1@sha256:77a5829661ef3bcf03ba661ce9e59668ceaab6e1d1dc6dc52b14811209c43110
 
 ARG SOURCE_REVISION=unknown
@@ -36,4 +36,5 @@ RUN export LITELLM_LOCAL_MODEL_COST_MAP=True \
       /app/.venv/lib/python3.13/site-packages/litellm/router_rust/steps/precall.py \
     && /app/.venv/bin/python /tmp/litellm-image/verify_prisma_argv_runtime.py \
     && /app/.venv/bin/python /tmp/litellm-image/verify_object_permission_cache_runtime.py \
-    && /app/.venv/bin/python /tmp/litellm-image/verify_adaptive_candidate_limits_runtime.py
+    && /app/.venv/bin/python /tmp/litellm-image/verify_adaptive_candidate_limits_runtime.py \
+    && rm -rf /tmp/litellm-image

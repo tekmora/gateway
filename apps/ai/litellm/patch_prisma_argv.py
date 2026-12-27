@@ -77,11 +77,7 @@ PROXY_EXTRAS_SPEC: Final = PatchSpec(
 
 
 SPECS: Final = (CHECK_MIGRATION_SPEC, PROXY_EXTRAS_SPEC)
-FORBIDDEN_ARGV_MARKERS: Final = (
-    '"--from-url",\n                db_url',
-    '"--to-url",\n                    database_url',
-    '"--from-url",\n                        diff_url',
-)
+FORBIDDEN_ARGV_MARKERS: Final = ("--from-url", "--to-url")
 
 
 patch_text = anchor_patch_text
