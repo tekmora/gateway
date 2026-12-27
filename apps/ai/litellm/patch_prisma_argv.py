@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fail-closed LiteLLM v1.99.1 Prisma argv patch.
+"""Fail-closed LiteLLM v1.115.1 Prisma argv patch.
 
 Prisma reads the datasource URL through DATABASE_URL in the child environment.
 The URL must never be appended to a command-line argument.
@@ -32,20 +32,20 @@ PROXY_EXTRAS_PATH: Final = (
 
 CHECK_MIGRATION_SPEC: Final = PatchSpec(
     path=CHECK_MIGRATION_PATH,
-    original_sha256="bea83fc6429c3c906da5fd3f449889d901fea37309daf9f00f79bb0d90d11f32",
-    patched_sha256="eede11bf00fb048b82ac5a05dbe76391e6f392383d07497ebb0dda4f0f3434b4",
+    original_sha256="71169a96364a8bfeaedff1a6563245b7b6e02d8f932273782ca1b8ba84c121fe",
+    patched_sha256="53cf20f36a1b583d20d7715c6ee9d3352102941ac0fbc1399e92436c0b366239",
     replacements=(
         (
-            '''    try:\n        result: Final = subprocess.run(\n            [\n''',
-            '''    try:\n        prisma_env = os.environ.copy()\n        prisma_env["DATABASE_URL"] = db_url\n        result: Final = subprocess.run(\n            [\n''',
+            '''    try:\n        result: Final = run_prisma(\n            [\n''',
+            '''    try:\n        prisma_env = os.environ.copy()\n        prisma_env["DATABASE_URL"] = db_url\n        result: Final = run_prisma(\n            [\n''',
         ),
         (
             '''                "--from-url",\n                db_url,\n                "--to-schema-datamodel",\n''',
-            '''                "--from-schema-datasource",\n                "./schema.prisma",\n                "--to-schema-datamodel",\n''',
+            '''                "--from-schema-datasource",\n                str(_PROXY_SCHEMA_PATH),\n                "--to-schema-datamodel",\n''',
         ),
         (
-            '''            text=True,\n            check=True,\n        )\n''',
-            '''            text=True,\n            check=True,\n            env=prisma_env,\n        )\n''',
+            '''            timeout=timeout,\n            env=os.environ.copy(),\n        )\n''',
+            '''            timeout=timeout,\n            env=prisma_env,\n        )\n''',
         ),
     ),
 )
@@ -53,8 +53,8 @@ CHECK_MIGRATION_SPEC: Final = PatchSpec(
 
 PROXY_EXTRAS_SPEC: Final = PatchSpec(
     path=PROXY_EXTRAS_PATH,
-    original_sha256="ba971666b354c007e8793902c1e5907f4f93f4187f70251620f37cff60f124e4",
-    patched_sha256="6dd29cead503bc8f23fac26aa13f54f20c4ad8c68c3eb3f4f6538afe2994ccab",
+    original_sha256="7df4599a6e30546f29a7c8f19b1eff3e4f83c2954dc21d86db4faeab0645ce23",
+    patched_sha256="ae0fdd6dae4ac1c2f2d11afc7b9e083e0be346085f192bf9e6e96c8f2718cc7c",
     replacements=(
         (
             '''                    "--to-url",\n                    database_url,\n                    "--script",\n''',

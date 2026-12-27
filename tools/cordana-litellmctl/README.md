@@ -5,8 +5,8 @@
 trusted LiteLLM control plane without giving an agent arbitrary HTTP, an origin
 override, or a write route.
 
-The route contract is pinned to LiteLLM `v1.98.0` at commit
-`d8f71d7bdbd7c9873d98293f83d64c6db72847e6`. Re-audit the route and response
+The route contract is pinned to LiteLLM `v1.115.1` at commit
+`e52bd401869cea105660e70d5232ea2a9219e33a`. Re-audit the route and response
 contracts before changing that pin.
 
 ## Security boundary
@@ -32,9 +32,9 @@ contracts before changing that pin.
   active bearer token are redacted before stdout. HTTP error bodies are never
   returned, and invalid origin values are never echoed in errors.
 
-The matching GitOps identity is a dedicated `proxy_admin_viewer` user with
-`no-default-models`, bound to a pre-sealed key whose `allowed_routes` exactly
-match this table. Never give this tool the proxy master key.
+Use a dedicated `proxy_admin_viewer` identity with `no-default-models` and a key restricted to the routes you need. Never give this tool the proxy master key.
+
+LiteLLM also accepts descendants of literal `allowed_routes` entries. The organization and tag activity routes each have additional reporting and export endpoints in v1.115.1. The client calls only the exact paths below. To enforce that same boundary for the key itself, limit it to those exact GET paths at the proxy ingress and prevent direct access to the backend.
 
 ## Origin and credential setup
 
@@ -96,7 +96,7 @@ go -C tools/cordana-litellmctl build \
   -o "${XDG_BIN_HOME:-$HOME/.local/bin}/cordana-litellmctl" .
 ```
 
-| Target | Fixed v1.98 route | Options |
+| Target | Fixed v1.115.1 route | Options |
 |---|---|---|
 | `auto-router-benchmarks` | `/auto_router/benchmarks` | date range |
 | `models` | `/model/info` | none |
@@ -116,15 +116,7 @@ go -C tools/cordana-litellmctl build \
 Date ranges use paired `--start-date` and `--end-date` values in exact
 `YYYY-MM-DD` form.
 
-This route contract deliberately omits four management targets. LiteLLM
-v1.98 checks key routes without an HTTP method and treats every allowed root as
-also allowing descendants. `/team/list` therefore collides with mutating
-`PATCH /team/{team_id}` at the concrete request path; `/user/daily/activity`
-also admits `/user/daily/activity/aggregated`; `/team/daily/activity` admits
-`/team/daily/activity/aggregated` in v1.99.1; and `/global/activity` admits
-four descendants, including `/global/activity/exceptions/deployment`, whose
-response exposes backend `api_base` values. Reintroduce any of these only
-behind a separately tested exact method-and-path enforcement boundary.
+The client excludes team lists, user and team daily activity and global activity. LiteLLM checks literal route grants by path prefix. `/team/list` can match `PATCH /team/{team_id}`, and activity prefixes also grant access to more detailed reports. These targets require a separate exact method-and-path boundary.
 
 `/auto_router/benchmarks` is admitted because its complete pinned route closure
 is one GET handler and the handler explicitly accepts `proxy_admin_viewer`.
@@ -138,7 +130,7 @@ test callback, webhook, Slack, and email events, and `/cache/ping`, whose GET
 handler writes a test cache entry. `/cache/redis/info` is also excluded from
 routine agent access because it returns raw, unbounded Redis client and topology
 details even though its implementation uses read commands. This route contract
-also excludes MCP and agent inventory: v1.98 route-prefix authorization admits
+also excludes MCP and agent inventory: v1.115.1 route-prefix authorization admits
 descendants of `/v1/mcp/server`, while `/v1/agents` belongs to LiteLLM's agent
 surface. They require separate least-privilege contracts before admission.
 

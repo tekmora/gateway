@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fail-closed LiteLLM v1.99.1 object-permission cache patch.
+"""Fail-closed LiteLLM v1.115.1 object-permission cache patch.
 
 The shared object-permission upsert helper serves multiple management object
 types. Invalidate its exact authorization-cache row only after a successful
@@ -30,8 +30,8 @@ OBJECT_PERMISSION_UTILS_PATH: Final = (
 
 OBJECT_PERMISSION_UTILS_SPEC: Final = PatchSpec(
     path=OBJECT_PERMISSION_UTILS_PATH,
-    original_sha256="d3f51367f2366d8c3046e4dc61437e2c83f25351990363c4be77e041a11c58c7",
-    patched_sha256="c3079657b1fb3f0b8bd03cfec214fc0aa14aec369b62b3f3eccddffe012b742a",
+    original_sha256="90ecd581b44d9f73392aa60a1f39d6830093d6460d07c6e80b34cf17b1c29459",
+    patched_sha256="be1538cb7eda280286673acbaa9944f1cb2ff68f4ac3399e76455b80a6e56767",
     replacements=(
         (
             '''    verbose_proxy_logger.debug("created_object_permission_row: %s", created_object_permission_row)
@@ -40,15 +40,11 @@ OBJECT_PERMISSION_UTILS_SPEC: Final = PatchSpec(
 ''',
             '''    verbose_proxy_logger.debug("created_object_permission_row: %s", created_object_permission_row)
 
-    from litellm.proxy.common_utils.user_api_key_cache import (
-        object_permission_cache_key,
-    )
     from litellm.proxy.proxy_server import user_api_key_cache
 
-    await user_api_key_cache.async_delete_cache(
-        key=object_permission_cache_key(
-            created_object_permission_row.object_permission_id
-        )
+    await invalidate_cached_object_permissions(
+        (existing_object_permission_id, created_object_permission_row.object_permission_id),
+        user_api_key_cache,
     )
     return created_object_permission_row.object_permission_id
 ''',
@@ -59,10 +55,8 @@ OBJECT_PERMISSION_UTILS_SPEC: Final = PatchSpec(
 
 SPECS: Final = (OBJECT_PERMISSION_UTILS_SPEC,)
 REQUIRED_MARKERS: Final = (
-    "from litellm.proxy.common_utils.user_api_key_cache import (\n"
-    "        object_permission_cache_key,",
-    "await user_api_key_cache.async_delete_cache(\n"
-    "        key=object_permission_cache_key(",
+    "await invalidate_cached_object_permissions(",
+    "(existing_object_permission_id, created_object_permission_row.object_permission_id),",
 )
 
 

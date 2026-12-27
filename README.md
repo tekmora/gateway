@@ -27,13 +27,13 @@ go -C tools/cordana-litellmctl run . inspect health-history --limit 5
 
 ## Build the patched proxy
 
-The [Dockerfile](apps/ai/litellm/Dockerfile) pins the upstream non-root image for LiteLLM v1.99.1. It applies three changes to keep database credentials out of Prisma arguments, invalidate cached permissions and filter routing candidates by token limits. The build checks the patched code inside the image.
+The [Dockerfile](apps/ai/litellm/Dockerfile) pins the upstream non-root image for LiteLLM v1.115.1. The standard image now [runs as a non-root user](https://docs.litellm.ai/docs/proxy/docker_quick_start). The patches keep database credentials out of Prisma arguments, invalidate cached permissions across workers and filter routing candidates by token limits. The build checks the patched code inside the image.
 
 ```sh
-docker build -t gateway-local apps/ai/litellm
+docker build --network=none -t gateway-local apps/ai/litellm
 ```
 
-The client targets the [LiteLLM v1.98.0 management API](tools/cordana-litellmctl/README.md). The proxy patches target v1.99.1. You can use either component independently. This repository includes no cluster configuration, access keys or preconfigured endpoints.
+The client targets the [LiteLLM v1.115.1 management API](tools/cordana-litellmctl/README.md). You can use the client independently of the patched proxy. This repository includes no cluster configuration, access keys or preconfigured endpoints.
 
 ## Verify and contribute
 

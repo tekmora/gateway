@@ -18,8 +18,8 @@ import (
 )
 
 const (
-	pinnedLiteLLMVersion      = "v1.98.0"
-	pinnedLiteLLMSourceCommit = "d8f71d7bdbd7c9873d98293f83d64c6db72847e6"
+	pinnedLiteLLMVersion      = "v1.115.1"
+	pinnedLiteLLMSourceCommit = "e52bd401869cea105660e70d5232ea2a9219e33a"
 	maxResponseBytes          = int64(1024 * 1024)
 	maxRedactNodes            = int(maxResponseBytes) + 1
 	totalRequestTimeout       = 15 * time.Second

@@ -82,13 +82,15 @@ def assert_real_child_argv(capture: Path, flag: str) -> None:
 
 
 def verify_schema_check() -> None:
+    """Keep database credentials in the environment during schema checks."""
     calls = []
-    with patch.object(check_migration.subprocess, "run", side_effect=fake_run(calls)):
+    with patch.object(proxy_extras.prisma_toolchain, "run_prisma", side_effect=fake_run(calls)):
         check_migration.check_prisma_schema_diff_helper(DATABASE_SENTINEL)
     assert_env_only(calls, DATABASE_SENTINEL, "--from-schema-datasource")
 
 
 def verify_baseline() -> None:
+    """Verify baseline creation uses the schema datasource."""
     calls = []
     with tempfile.TemporaryDirectory() as temporary:
         schema = Path(temporary) / "schema.prisma"
@@ -104,8 +106,8 @@ def verify_baseline() -> None:
                 return_value=temporary,
             ),
             patch.object(
-                proxy_extras.subprocess,
-                "run",
+                proxy_extras.prisma_toolchain,
+                "run_prisma",
                 side_effect=fake_run(calls),
             ),
         ):
@@ -117,6 +119,7 @@ def verify_baseline() -> None:
 
 
 def verify_recovery_diff() -> None:
+    """Check recovery uses the direct URL without putting it in argv."""
     calls = []
     with tempfile.TemporaryDirectory() as temporary:
         root = Path(temporary)
@@ -137,8 +140,8 @@ def verify_recovery_diff() -> None:
                 clear=False,
             ),
             patch.object(
-                proxy_extras.subprocess,
-                "run",
+                proxy_extras.prisma_toolchain,
+                "run_prisma",
                 side_effect=fake_run(calls),
             ),
         ):

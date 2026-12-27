@@ -43,7 +43,7 @@
         <pre role="region" aria-label="Clone the repository and show help"><code>git clone https://github.com/tekmora/gateway.git
 cd gateway
 go -C tools/cordana-litellmctl run . --help</code></pre>
-        <p>The client targets the LiteLLM v1.98.0 management API. You can use it independently of the patched image.</p>
+        <p>The client targets the LiteLLM v1.115.1 management API. You can use it independently of the patched image.</p>
       </div>
     </section>
     <section id="inspect">
@@ -62,7 +62,7 @@ go -C tools/cordana-litellmctl run . inspect health-history --limit 5</code></pr
       <div>
         <span class="step">03 / Optional image</span>
         <h2>Build the patched proxy</h2>
-        <p>The image pins LiteLLM v1.99.1 and runs three checks at build time.</p>
+        <p>The image pins LiteLLM v1.115.1 and runs three checks at build time.</p>
       </div>
       <div>
         <p>The <a href="https://github.com/tekmora/gateway/tree/main/apps/ai/litellm">Python patches</a> keep database credentials out of Prisma arguments, invalidate cached permissions and filter routes by token limits.</p>

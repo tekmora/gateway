@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Apply the source-bound LiteLLM v1.99.1 candidate token-limit patch."""
+"""Apply the source-bound LiteLLM v1.115.1 candidate token-limit patch."""
 
 from __future__ import annotations
 
@@ -26,7 +26,7 @@ class PatchSpec:
 
 
 PACKAGE_ROOT: Final = "/app/.venv/lib/python3.13/site-packages/litellm"
-PATCH_ROOT: Final = Path(__file__).resolve().parent / "patches" / "v1.99.1"
+PATCH_ROOT: Final = Path(__file__).resolve().parent / "patches" / "v1.115.1"
 HUNK_HEADER: Final = re.compile(
     r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@(?: .*)?\n?$"
 )
@@ -35,16 +35,16 @@ HUNK_HEADER: Final = re.compile(
 CONFIG_SPEC: Final = PatchSpec(
     path=f"{PACKAGE_ROOT}/router_strategy/complexity_router/config.py",
     patch_path=PATCH_ROOT / "candidate-config.patch",
-    original_sha256="01f32b0b1fbfd763a0e6f4f101477f3233ed1e6838182978d3774bad33df4b7f",
-    patched_sha256="fc2555ec23a76bd2fc4b52e7dfd6ae3ba1258281f8c4b9ab795c97defa96a144",
+    original_sha256="c664e39c4eb7ba1be9fe20f5cd13438c64aa972bc113f6b49abab653d7579049",
+    patched_sha256="57cb8af4c3baa2a900bec57b5bbdda518eb0ca99970a94c1b2a37f27cecc941f",
     required_markers=("candidate_token_limit_filter: bool = Field(",),
 )
 
 COMPLEXITY_ROUTER_SPEC: Final = PatchSpec(
     path=f"{PACKAGE_ROOT}/router_strategy/complexity_router/complexity_router.py",
     patch_path=PATCH_ROOT / "candidate-complexity-router.patch",
-    original_sha256="a43b914e5c58f6132562746234037fdc7d84b8e1ba171ec420282192bd562b79",
-    patched_sha256="59241d63c09959a34820659cd3e5564be487c3dc55847f71d568c056c658950f",
+    original_sha256="989966e70fdacfab25132afe9186580331503d54cae1ec0cf8aeaf40722bce32",
+    patched_sha256="26a71c5f2056e157edd6b64a318992c94336ffae8d86dace69e99e0fe5aeb649",
     required_markers=(
         "class CandidateTokenDemand(NamedTuple):",
         "def _filter_candidate_models(",
@@ -54,14 +54,14 @@ COMPLEXITY_ROUTER_SPEC: Final = PatchSpec(
 )
 
 PHYSICAL_ROUTER_SPEC: Final = PatchSpec(
-    path=f"{PACKAGE_ROOT}/router.py",
+    path=f"{PACKAGE_ROOT}/router_rust/steps/precall.py",
     patch_path=PATCH_ROOT / "candidate-router.patch",
-    original_sha256="7df99b1be17f1c05c7f7a40f99c1283ba2968151ce52bcc7f50f068550a06d67",
-    patched_sha256="0469d96d1edee28ae2d1e01d909ef14104bc0a17e4c0c70ab7fa3ad6b4410c8e",
+    original_sha256="ac5e6acf93d8bac06fec29bb9b431b9d921e9c66981cc1cdccb5b94ab9161f32",
+    patched_sha256="e8ede85dc76a29c333d017d450ab2560fd915561280735b11e3e4306022a9a07",
     required_markers=(
         "def _complexity_router_candidate_filter_was_applied(",
         "candidate token-limit filtering could not verify the physical deployment",
-        "Requested={requested_output_tokens}",
+        "strict_rejection",
     ),
 )
 

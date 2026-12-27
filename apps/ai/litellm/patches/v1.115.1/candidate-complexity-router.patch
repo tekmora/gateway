@@ -1,0 +1,179 @@
+--- a/litellm/router_strategy/complexity_router/complexity_router.py
++++ b/litellm/router_strategy/complexity_router/complexity_router.py
+@@ -51,4 +51,5 @@
+ from litellm.litellm_core_utils.classifier_logging import masked_originating_request
+ from litellm.litellm_core_utils.core_helpers import (
++    coerce_token_limit,
+     float_of,
+     get_metadata_variable_name_from_kwargs,
+@@ -1351,10 +1352,18 @@
+-
++
+-
++
++class CandidateTokenDemand(NamedTuple):
++    input_tokens: int
++    requested_output_tokens: int | None
++
++
+ class _RequestContextFit(NamedTuple):
+     facts: Mapping[str, tuple[int | None, bool]]
+     needed: int | None
+     buffer: float
++    strict_models: frozenset[str] | None = None
+-
++
+     def accepts(self, model: str) -> bool:
++        if self.strict_models is not None and model not in self.strict_models:
++            return False
+         return self.needed is None or _window_can_hold(self.facts.get(model, (None, True))[0], self.needed, self.buffer)
+-
++
+@@ -1470,4 +1479,7 @@
+         else:
+             self.config = ComplexityRouterConfig()
++
++        if self.config.candidate_token_limit_filter and self.ctx.settings().enable_pre_call_checks is not True:
++            raise ValueError("candidate_token_limit_filter requires Router enable_pre_call_checks=True")
+-
++
+         # Override default_model if provided
+@@ -3144,4 +3156,110 @@
+         return pinned
+-
++
++    @staticmethod
++    def _requested_output_tokens(request_kwargs: Mapping[str, object]) -> int | None:
++        limits: Final = tuple(
++            limit
++            for key in ("max_tokens", "max_completion_tokens", "max_output_tokens")
++            if (limit := coerce_token_limit(request_kwargs.get(key))) is not None and limit > 0
++        )
++        return max(limits) if limits else None
++
++    @staticmethod
++    def _deployment_model_info(deployment: object) -> Mapping[str, object]:
++        raw: Final = (
++            deployment.get("model_info") if isinstance(deployment, Mapping) else getattr(deployment, "model_info", None)
++        )
++        if isinstance(raw, Mapping):
++            return raw
++        dumped: Final = raw.model_dump() if hasattr(raw, "model_dump") else None
++        return dumped if isinstance(dumped, Mapping) else EMPTY_MAPPING
++
++    @classmethod
++    def _deployment_limit_rejection(cls, deployment: object, demand: CandidateTokenDemand) -> str | None:
++        model_info: Final = cls._deployment_model_info(deployment)
++        max_input_tokens: Final = coerce_token_limit(model_info.get("max_input_tokens"))
++        max_output_tokens: Final = coerce_token_limit(model_info.get("max_output_tokens"))
++        if max_input_tokens is None or max_input_tokens <= 0:
++            return "missing_or_invalid_input_limit"
++        if max_output_tokens is None or max_output_tokens <= 0:
++            return "missing_or_invalid_output_limit"
++        if demand.input_tokens > max_input_tokens:
++            return "input_limit_exceeded"
++        if demand.requested_output_tokens is not None and demand.requested_output_tokens > max_output_tokens:
++            return "output_limit_exceeded"
++        return None
++
++    def _model_limit_rejection(self, model: str, demand: CandidateTokenDemand) -> str | None:
++        deployments: Final = self._group_deployments(model)
++        if not deployments:
++            return "no_concrete_deployment"
++        rejections: Final = tuple(self._deployment_limit_rejection(deployment, demand) for deployment in deployments)
++        if any(rejection is None for rejection in rejections):
++            return None
++        return ",".join(sorted(frozenset(rejection for rejection in rejections if rejection is not None)))
++
++    def _request_token_demand(
++        self,
++        resolved_messages: Sequence[Mapping[str, object]] | None,
++        request_kwargs: Mapping[str, object],
++    ) -> CandidateTokenDemand:
++        import litellm
++
++        if litellm.disable_token_counter is True:
++            raise ValueError("candidate token-limit filtering requires LiteLLM token counting")
++        if not resolved_messages:
++            raise ValueError("candidate token-limit filtering requires normalized request messages")
++        raw_tools: Final = request_kwargs.get("tools")
++        tools: Final = raw_tools if isinstance(raw_tools, list) else None
++        raw_tool_choice: Final = request_kwargs.get("tool_choice")
++        tool_choice: Final = raw_tool_choice if isinstance(raw_tool_choice, (str, dict)) else None
++        try:
++            input_tokens: Final = litellm.token_counter(
++                messages=list(resolved_messages),
++                tools=tools,
++                tool_choice=tool_choice,
++            )
++        except Exception as error:
++            raise ValueError("candidate token-limit filtering could not count the normalized request") from error
++        return CandidateTokenDemand(
++            input_tokens=input_tokens,
++            requested_output_tokens=self._requested_output_tokens(request_kwargs),
++        )
++
++    def _filter_candidate_models(
++        self,
++        candidates: Sequence[str],
++        resolved_messages: Sequence[Mapping[str, object]] | None,
++        request_kwargs: dict[str, Any],
++    ) -> tuple[str, ...]:
++        ordered_candidates: Final = tuple(dict.fromkeys(candidates))
++        if not self.config.candidate_token_limit_filter:
++            return ordered_candidates
++        demand: Final = self._request_token_demand(resolved_messages, request_kwargs)
++        decisions: Final = tuple(
++            (candidate, self._model_limit_rejection(candidate, demand)) for candidate in ordered_candidates
++        )
++        eligible: Final = tuple(candidate for candidate, rejection in decisions if rejection is None)
++        metadata_key: Final = get_metadata_variable_name_from_kwargs(request_kwargs)
++        metadata: Final = request_kwargs.setdefault(metadata_key, {})
++        if not isinstance(metadata, dict):
++            raise ValueError("candidate token-limit filtering requires mutable metadata")
++        metadata["complexity_router_candidate_token_filter"] = {
++            "input_tokens": demand.input_tokens,
++            "requested_output_tokens": demand.requested_output_tokens,
++            "eligible_models": list(eligible),
++            "excluded_models": [
++                {"model": candidate, "reason": rejection}
++                for candidate, rejection in decisions
++                if rejection is not None
++            ],
++        }
++        if not eligible:
++            raise ValueError(
++                "No complexity-router candidate has a concrete deployment that satisfies the request token limits"
++            )
++        return eligible
++
++
+     async def _pick_model_for_tier(
+         self,
+@@ -3604,4 +3722,12 @@
+         request_kwargs: Mapping[str, object],
+     ) -> _RequestContextFit:
++        if self.config.candidate_token_limit_filter:
++            if not isinstance(request_kwargs, dict):
++                raise ValueError("candidate token-limit filtering requires mutable request metadata")
++            names = tuple(name for pool in self._tier_pools().values() for name in pool)
++            if self.config.default_model:
++                names += (self.config.default_model,)
++            allowed = self._filter_candidate_models(names, resolved_messages, request_kwargs)
++            return _RequestContextFit(EMPTY_MAPPING, None, 1.0, frozenset(allowed))
+         if (
+             compaction_pending(request_kwargs)
+@@ -3634,4 +3760,13 @@
+         lands only on groups whose every deployment declares a fitting window, and a group
+         with no resolvable window is never moved on faith in either direction."""
++        if self.config.candidate_token_limit_filter:
++            strict = context_fit or await self._request_context_fit(resolved_messages, request_kwargs)
++            if strict.strict_models is None:
++                raise ValueError("Missing candidate token-limit evidence")
++            pool = pool_override if pool_override is not None else tuple(self._tier_pools().get(_tier_name(tier), ()))
++            matches = _allowed(pool, strict.strict_models)
++            if not matches:
++                raise ValueError("No complexity-router candidate in the selected tier fits the request")
++            return _ContextWindowPlacement(tier, matches, strict.strict_models)
+         if (
+             compaction_pending(request_kwargs)
