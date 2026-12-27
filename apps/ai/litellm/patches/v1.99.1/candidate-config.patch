@@ -1,0 +1,20 @@
+--- a/litellm/router_strategy/complexity_router/config.py
++++ b/litellm/router_strategy/complexity_router/config.py
+@@ -690,6 +690,16 @@
+         ),
+     )
+-
++
++    candidate_token_limit_filter: bool = Field(
++        default=False,
++        description=(
++            "Before choosing a logical model group, require at least one concrete deployment with explicit "
++            "max_input_tokens and max_output_tokens that can serve the request. Unknown or malformed limits "
++            "fail closed. Requires Router enable_pre_call_checks so physical deployment selection enforces "
++            "the same input and output limits."
++        ),
++    )
++
+     escalation_keywords: list[str] | None = Field(
+         default=None,
+         description=(

@@ -1,0 +1,38 @@
+version = 1
+
+[[annotations]]
+path = "**"
+SPDX-FileCopyrightText = "2026 lusoris"
+SPDX-License-Identifier = "EUPL-1.2"
+
+[[annotations]]
+path = ["apps/ai/litellm/*.py", "apps/ai/litellm/tests/*.py", "apps/ai/litellm/patches/**"]
+SPDX-FileCopyrightText = ["2026 lusoris", "2023 Berri AI"]
+SPDX-License-Identifier = "EUPL-1.2 AND MIT"
+
+[[annotations]]
+path = "NOTICE.litellm"
+SPDX-FileCopyrightText = "2023 Berri AI"
+SPDX-License-Identifier = "MIT"
+# A packed copy of the Praetor source, which holds third-party code under MIT: interfig, and a
+# bundled player with React, react-dom and scheduler. Their notices are inside the archive.
+[[annotations]]
+path = ".devcontainer/praetor-source.*.b64"
+SPDX-FileCopyrightText = [
+  "2026 lusoris <lusoris@pm.me>",
+  "2025 Vectorize AI, Inc.",
+  "Meta Platforms, Inc. and affiliates",
+]
+SPDX-License-Identifier = "EUPL-1.2 AND MIT"
+
+[[annotations]]
+path = [".agents/skills/caveman/LICENSE", ".claude/skills/caveman/LICENSE"]
+precedence = "override"
+SPDX-FileCopyrightText = "2026 Julius Brussee"
+SPDX-License-Identifier = "MIT"
+
+[[annotations]]
+path = [".agents/skills/adhd-format/LICENSE", ".claude/skills/adhd-format/LICENSE", ".agents/skills/social-text/LICENSE", ".claude/skills/social-text/LICENSE"]
+precedence = "override"
+SPDX-FileCopyrightText = "2026 Ayoub Ghriss"
+SPDX-License-Identifier = "MIT"

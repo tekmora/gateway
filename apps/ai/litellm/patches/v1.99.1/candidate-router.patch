@@ -1,0 +1,188 @@
+--- a/litellm/router.py
++++ b/litellm/router.py
+@@ -10613,6 +10613,8 @@
+         messages: list[dict[str, str]] | None,
+         input: str | list | None,
+         instructions: str | None = None,
++        tools: list[dict[str, object]] | None = None,
++        tool_choice: str | dict[str, object] | None = None,
+     ) -> int:
+         """
+         Count input tokens for context-window pre-call checks.
+@@ -10624,7 +10626,7 @@
+         both API surfaces and `instructions` tokens are included in the count.
+         """
+         if messages is not None:
+-            return litellm.token_counter(messages=messages)
++            return litellm.token_counter(messages=messages, tools=tools, tool_choice=tool_choice)
+         if input is not None:
+             from openai.types.responses.response_create_params import ResponseInputParam
+-
++
+@@ -10637,8 +10639,23 @@
+                 input=typed_input,
+                 responses_api_request={"instructions": instructions} if instructions is not None else {},
+             )
+-            return litellm.token_counter(messages=cast(list, input_messages))  # cast-ok: transformed chat messages
++            return litellm.token_counter(  # cast-ok: transformed chat messages
++                messages=cast(list, input_messages), tools=tools, tool_choice=tool_choice
++            )
+         raise ValueError("Either messages or input must be provided to count tokens")
++
++    @staticmethod
++    def _complexity_router_candidate_filter_was_applied(
++        request_kwargs: Mapping[str, object] | None,
++    ) -> bool:
++        if request_kwargs is None:
++            return False
++        metadata_key: Final = get_metadata_variable_name_from_kwargs(request_kwargs)
++        metadata: Final = request_kwargs.get(metadata_key)
++        evidence: Final = (
++            metadata.get("complexity_router_candidate_token_filter") if isinstance(metadata, Mapping) else None
++        )
++        return isinstance(evidence, Mapping)
+-
++
+     def _deployment_max_input_tokens(self, model: str, deployment: Mapping[str, object]) -> int | None:
+         """The deployment's declared context window, or None when it declares none or cannot be resolved."""
+@@ -10677,22 +10694,34 @@
+     ) -> int | None:
+         """Count input tokens off the event loop, so a multi-MB prompt cannot stall the proxy.
+-
++
+-        Returns None when no deployment limits its context window, and when counting fails. The
+-        caller pairs this with ``skip_inline_token_count`` so neither case puts the count back on
+-        the loop: a failed count leaves the deployments unfiltered, exactly as before.
+-        """
++        Returns None when no deployment limits its context window, and when ordinary counting
++        fails. The caller pairs this with ``skip_inline_token_count`` so neither case puts the
++        count back on the loop. Once the complexity router has applied its source-bound candidate
++        filter, a failed physical recount raises instead of reopening the unfiltered pool.
++        """
++        candidate_filter_applied: Final = self._complexity_router_candidate_filter_was_applied(request_kwargs)
+         if messages is None and input is None:
++            if candidate_filter_applied:
++                raise ValueError("candidate token-limit filtering requires countable physical input")
+             return None
+         raw_instructions: Final = request_kwargs.get("instructions") if request_kwargs else None
+         try:
+-            if not self._pre_call_checks_need_token_count(model, healthy_deployments):
++            if not candidate_filter_applied and not self._pre_call_checks_need_token_count(model, healthy_deployments):
+                 return None
++            raw_tools: Final = request_kwargs.get("tools") if request_kwargs else None
++            tools: Final = raw_tools if isinstance(raw_tools, list) else None
++            raw_tool_choice: Final = request_kwargs.get("tool_choice") if request_kwargs else None
++            tool_choice: Final = raw_tool_choice if isinstance(raw_tool_choice, (str, dict)) else None
+             return await asyncify(self._count_pre_call_check_tokens)(
+                 messages=cast(list[dict[str, str]] | None, messages),  # cast-ok: forwarded to the sync counter
+                 input=cast(str | list | None, input),  # cast-ok: forwarded to the sync counter
+                 instructions=raw_instructions if isinstance(raw_instructions, str) else None,
++                tools=tools,
++                tool_choice=tool_choice,
+             )
+         except Exception as e:  # noqa: BLE001  # best-effort: an uncountable prompt must not fail the request
++            if candidate_filter_applied:
++                raise ValueError("candidate token-limit filtering could not verify the physical deployment") from e
+             verbose_router_logger.error(
+                 "litellm.router.py::_acount_pre_call_check_tokens: failed to count tokens. Got - %s", e
+             )
+@@ -10739,7 +10768,21 @@
+-
++
+         raw_instructions: Final = request_kwargs.get("instructions") if request_kwargs else None
+         instructions: Final = raw_instructions if isinstance(raw_instructions, str) else None
++        raw_tools: Final = request_kwargs.get("tools") if request_kwargs else None
++        tools: Final = raw_tools if isinstance(raw_tools, list) else None
++        raw_tool_choice: Final = request_kwargs.get("tool_choice") if request_kwargs else None
++        tool_choice: Final = raw_tool_choice if isinstance(raw_tool_choice, (str, dict)) else None
++        requested_output_tokens: Final = max(
++            (
++                limit
++                for key in ("max_tokens", "max_completion_tokens", "max_output_tokens")
++                if (limit := coerce_token_limit(request_kwargs.get(key) if request_kwargs else None)) is not None
++                and limit > 0
++            ),
++            default=None,
++        )
+         has_countable_input: Final = messages is not None or input is not None
++        candidate_filter_applied: Final = self._complexity_router_candidate_filter_was_applied(request_kwargs)
+-
++
+         ## get model group RPM ##
+         dt: Final = get_utc_datetime()
+@@ -10762,16 +10805,45 @@
+                 _deployment_model = base_model or _litellm_params.get("model", None)
+                 model_info = self.get_router_model_info(deployment=deployment, received_model_name=model)
+-
++
+-                max_input_tokens = model_info.get("max_input_tokens") if isinstance(model_info, dict) else None
++                if candidate_filter_applied:
++                    max_input_tokens = coerce_token_limit(_model_info.get("max_input_tokens"))
++                    max_output_tokens: Final = coerce_token_limit(_model_info.get("max_output_tokens"))
++                    if max_input_tokens is None or max_input_tokens <= 0:
++                        invalid_model_indices.add(idx)
++                        _context_window_error = True
++                        _potential_error_str += f"Model={_deployment_model}, Missing Explicit Max Input Tokens"
++                        continue
++                    if max_output_tokens is None or max_output_tokens <= 0:
++                        invalid_model_indices.add(idx)
++                        _context_window_error = True
++                        _potential_error_str += f"Model={_deployment_model}, Missing Explicit Max Output Tokens"
++                        continue
++                else:
++                    max_input_tokens = model_info.get("max_input_tokens") if isinstance(model_info, dict) else None
++                    max_output_tokens = (
++                        coerce_token_limit(model_info.get("max_output_tokens"))
++                        if isinstance(model_info, dict)
++                        else None
++                    )
+                 if isinstance(max_input_tokens, int) and has_countable_input:
+                     if input_tokens is None:
+                         if skip_inline_token_count:
++                            if candidate_filter_applied:
++                                raise ValueError("candidate token-limit filtering has no verified physical token count")
+                             return _returned_deployments
+                         try:
+                             input_tokens = self._count_pre_call_check_tokens(
+-                                messages=messages, input=input, instructions=instructions
++                                messages=messages,
++                                input=input,
++                                instructions=instructions,
++                                tools=tools,
++                                tool_choice=tool_choice,
+                             )
+                         except Exception as e:
++                            if candidate_filter_applied:
++                                raise ValueError(
++                                    "candidate token-limit filtering could not verify the physical deployment"
++                                ) from e
+                             verbose_router_logger.error(
+                                 "litellm.router.py::_pre_call_checks: failed to count tokens. Returning initial list of deployments. Got - %s",
+                                 e,
+@@ -10784,8 +10856,25 @@
+                             f"Model={_deployment_model}, Max Input Tokens={max_input_tokens}, Got={input_tokens}"
+                         )
+                         continue
++                if (
++                    requested_output_tokens is not None
++                    and max_output_tokens is not None
++                    and requested_output_tokens > max_output_tokens
++                ):
++                    invalid_model_indices.add(idx)
++                    _context_window_error = True
++                    _potential_error_str += (
++                        f"Model={_deployment_model}, Max Output Tokens={max_output_tokens}, "
++                        f"Requested={requested_output_tokens}"
++                    )
++                    continue
+             except Exception as e:
+                 verbose_router_logger.exception("An error occurs - %s", e)
++                if candidate_filter_applied:
++                    invalid_model_indices.add(idx)
++                    _context_window_error = True
++                    _potential_error_str += f"Model={_deployment_model}, Physical Token Contract Unverified"
++                    continue
+-
++
+             model_id = _model_info.get("id", "")
+             ## RPM CHECK ##
