@@ -6,7 +6,10 @@ Inspect a [LiteLLM](https://github.com/BerriAI/litellm) proxy without handing an
 [![REUSE](https://github.com/tekmora/gateway/actions/workflows/reuse.yml/badge.svg?branch=main)](https://github.com/tekmora/gateway/actions/workflows/reuse.yml)
 [![EUPL 1.2](https://img.shields.io/badge/license-EUPL--1.2-2854A1)](LICENSE)
 
-![Gateway monitors model traffic](docs/assets/readme.png)
+<picture>
+  <source media="(max-width: 600px)" srcset="docs/assets/readme-phone.png">
+  <img src="docs/assets/readme.png" width="100%" alt="gateway — model gateway and inspector. A pulse of light passes through an inspection lens in a copper gateway.">
+</picture>
 
 [Quickstart](https://tekmora.github.io/gateway/) · [Client reference](tools/cordana-litellmctl/README.md) · [Proxy patches](apps/ai/litellm/) · [Security](SECURITY.md)
 
